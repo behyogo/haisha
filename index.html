@@ -161,7 +161,7 @@ function vEvent(){
   var h='<button class="link" onclick="go(\'list\')">← 試合の一覧</button>';
   h+='<h1>'+esc(e.name)+'</h1><p class="mute">'+esc(e.date)+'</p><p class="mute">'+esc(e.place)+'</p>';
   if(e.deadline)h+='<p class="mute">しめきり '+esc(e.deadline)+'</p>';
-  if(e.parking)h+='<div class="card"><span class="b">駐車場について</span><p style="margin:4px 0 0;white-space:pre-wrap">'+esc(e.parking)+'</p></div>';
+  h+='<div class="card"><span class="b">駐車場について</span><p style="margin:4px 0 0;white-space:pre-wrap"'+(e.parking?'>'+esc(e.parking):' class="mute">まだ案内はありません。'+(admin?'（係の画面の「試合」で書けます）':''))+'</p></div>';
   if(S.toast)h+='<div class="note" style="background:var(--okbg);color:var(--ok)">'+esc(S.toast)+'</div>';
   if(admin&&e.memo)h+='<div class="note">メモ：'+esc(e.memo)+'</div>';
   h+='<div class="seg"><button class="'+(S.leg==='go'?'on':'')+'" onclick="S.leg=\'go\';render()">行き</button><button class="'+(S.leg==='back'?'on':'')+'" onclick="S.leg=\'back\';render()">帰り</button></div>';
