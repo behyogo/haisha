@@ -31,10 +31,13 @@ label{display:block;font-size:.85rem;color:var(--mute);margin:8px 0 3px}
 .err{color:var(--bad);font-size:.9rem;margin:6px 0}
 .note{background:var(--warnbg);color:var(--warn);border-radius:8px;padding:8px 10px;font-size:.9rem;margin:0 0 10px;white-space:pre-wrap}
 .busy{opacity:.5;pointer-events:none}
-#busy{position:fixed;left:0;right:0;top:0;z-index:9;background:var(--acc);color:#fff;text-align:center;font-weight:700;padding:12px 14px;font-size:.95rem}
+#busy{position:fixed;left:50%;top:28%;transform:translateX(-50%);z-index:9;background:#fff;color:var(--acc);text-align:center;font-weight:700;padding:14px 16px;font-size:.95rem;border-radius:12px;box-shadow:0 4px 20px rgba(0,0,0,.18);width:min(290px,86vw);box-sizing:border-box}
+#busy[hidden]{display:none}
+#busy canvas{display:block;margin:0 auto 6px;width:240px;max-width:100%;image-rendering:pixelated}
+#busy small{display:block;font-weight:400;color:#666;font-size:.8rem;margin-top:2px}
 .two{display:grid;grid-template-columns:1fr 90px;gap:6px;margin:0 0 6px}
 .closed{opacity:.6}
-</style></head><body><div id="busy" hidden>読み込み中です…（10秒ほどかかることがあります）</div><div id="app"></div>
+</style></head><body><div id="busy" hidden><canvas id="srv" width="240" height="130"></canvas>読み込み中です…<small>（10秒ほどかかることがあります）</small></div><div id="app"></div>
 <script>
 var S={pass:'',d:null,view:'gate',ev:null,leg:'go',f:null,err:'',busy:false,toast:''};
 var PAL=[['#dbeafe','#1e40af'],['#dcfce7','#166534'],['#ffedd5','#9a3412'],['#ede9fe','#5b21b6'],['#fce7f3','#9d174d'],['#ccfbf1','#115e59'],['#fef9c3','#854d0e'],['#e5e7eb','#374151']];
@@ -309,7 +312,30 @@ function render(){
   var h=S.view==='gate'||!S.d?vGate():S.view==='list'?vList():S.view==='event'?vEvent():S.view==='form'?vForm():S.view==='duty'?vDuty():vAdmin();
   if(S.stale&&S.d&&S.view!=='gate')h=vStale()+h;
   var a=$('app');a.innerHTML=h;a.className=S.busy&&!S.stale?'busy':'';
-  var b=$('busy');if(b)b.hidden=!S.busy||!!S.stale;
+  var b=$('busy');if(b){b.hidden=!S.busy||!!S.stale;if(!b.hidden)serve()}
+}
+// 読み込み中のドット絵（トス→ジャンプサーブ→ネット越え を繰り返す）
+var SV={on:false,t0:0};
+function serve(){
+  if(SV.on)return;var cv=$('srv');if(!cv||!cv.getContext)return;
+  var x=cv.getContext('2d'),C=5,col={H:'#444441',S:'#F0C8A0',B:'#185FA5',W:'#D3D1C7',K:'#5F5E5A'};
+  var A=['..HHH...','..HHH.S.','..SSS.S.','...S..S.','.BBBBBB.','.BBBB...','.SBBB...','..WWW...','..W.W...','..S.S...','..S.S...','.KK.KK..'];
+  var B=['..HHH..S','..HHH.S.','..SSSS..','...S....','.BBBBB..','.BBBB...','.SBBB...','..WWW...','..W.W...','..S.S...','.S...S..','.K...K..'];
+  function px(gx,gy,c){x.fillStyle=c;x.fillRect(gx*C,gy*C,C,C)}
+  function spr(s,gx,gy){for(var j=0;j<s.length;j++)for(var i=0;i<s[j].length;i++){var c=col[s[j].charAt(i)];if(c)px(gx+i,gy+j,c)}}
+  function ball(bx,by){bx=Math.round(bx);by=Math.round(by);px(bx,by,'#EF9F27');px(bx+1,by,'#185FA5');px(bx,by+1,'#185FA5');px(bx+1,by+1,'#EF9F27')}
+  function net(){var y,i;for(y=12;y<25;y++)px(30,y,'#888780');for(y=12;y<17;y++)for(i=31;i<34;i++)if((i+y)%2===0)px(i,y,'#B4B2A9');for(i=0;i<48;i++)px(i,25,'#B4B2A9')}
+  function fr(now){
+    var b=$('busy');if(!b||b.hidden){SV.on=false;return}
+    if(!SV.t0)SV.t0=now;var t=(now-SV.t0)%2600,s;x.clearRect(0,0,240,130);net();
+    if(t<1000){spr(A,6,13);s=t/1000;ball(12,s<0.08?12:13-11*Math.sin(s*Math.PI*0.82))}
+    else if(t<1250){s=(t-1000)/250;spr(B,6,13-Math.round(3*s));ball(12+s,8)}
+    else if(t<2200){s=(t-1250)/950;spr(s<0.3?B:A,6,s<0.3?10:13);ball(13+38*s,(1-s)*(1-s)*8+2*s*(1-s)*(-2)+s*s*22)}
+    else spr(A,6,13);
+    requestAnimationFrame(fr);
+  }
+  if(!window.requestAnimationFrame)return;
+  SV.on=true;requestAnimationFrame(fr);
 }
 S.pass=load('pass');
 if(S.pass){
