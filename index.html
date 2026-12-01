@@ -101,7 +101,7 @@ function vGate(){
 }
 
 function vList(){
-  var d=S.d,h='<div class="row"><h1>'+esc(d.team)+'</h1><button class="link" onclick="reload()">新しくする</button></div>';
+  var d=S.d,h='<div class="row"><h1>'+esc(d.team)+'</h1><button class="link" onclick="reload()">更新</button></div>';
   h+=vDutyCard();
   h+='<p class="mute">試合を押すと、今の配車の状況が見られます。</p>';
   if(!d.events.length)h+='<div class="card">いま受付中の試合はありません。</div>';
