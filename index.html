@@ -31,9 +31,10 @@ label{display:block;font-size:.85rem;color:var(--mute);margin:8px 0 3px}
 .err{color:var(--bad);font-size:.9rem;margin:6px 0}
 .note{background:var(--warnbg);color:var(--warn);border-radius:8px;padding:8px 10px;font-size:.9rem;margin:0 0 10px;white-space:pre-wrap}
 .busy{opacity:.5;pointer-events:none}
+#busy{position:fixed;left:0;right:0;top:0;z-index:9;background:var(--acc);color:#fff;text-align:center;font-weight:700;padding:12px 14px;font-size:.95rem}
 .two{display:grid;grid-template-columns:1fr 90px;gap:6px;margin:0 0 6px}
 .closed{opacity:.6}
-</style></head><body><div id="app"></div>
+</style></head><body><div id="busy" hidden>読み込み中です…（10秒ほどかかることがあります）</div><div id="app"></div>
 <script>
 var S={pass:'',d:null,view:'gate',ev:null,leg:'go',f:null,err:'',busy:false,toast:''};
 var PAL=[['#dbeafe','#1e40af'],['#dcfce7','#166534'],['#ffedd5','#9a3412'],['#ede9fe','#5b21b6'],['#fce7f3','#9d174d'],['#ccfbf1','#115e59'],['#fef9c3','#854d0e'],['#e5e7eb','#374151']];
@@ -54,22 +55,26 @@ var API='https://script.google.com/macros/s/AKfycbw2TXiaYh0XRvBCG8YfH8mAZHDKQ7EY
 function call(action,extra,done){
   var req={pass:S.pass,action:action};for(var k in (extra||{}))req[k]=extra[k];
   S.busy=true;S.err='';render();
-  var fail=function(){S.busy=false;S.err='通信できませんでした。電波のよい所でもう一度ためしてください。';render()};
+  // 30秒たっても返事がなければ、画面を元に戻してもう一度押してもらう（遅れて届いた返事は捨てる）
+  var seq=S.seq=(S.seq||0)+1;
+  var timer=setTimeout(function(){if(seq!==S.seq)return;S.seq++;S.busy=false;S.err='時間がかかっています。もう一度押してください。';render()},30000);
+  var fail=function(){if(seq!==S.seq)return;clearTimeout(timer);S.busy=false;S.err='通信できませんでした。電波のよい所でもう一度ためしてください。';render()};
   fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(req),redirect:'follow',credentials:'omit'})
     .then(function(res){return res.json()})
     .then(function(r){
+      if(seq!==S.seq)return;clearTimeout(timer);
       S.busy=false;
       if(!r||!r.ok){
-        if(r&&r.error==='pass'){S.err='合言葉がちがいます。';S.view='gate';S.pass='';store('pass','')}
+        if(r&&r.error==='pass'){S.err='合言葉がちがいます。';S.view='gate';S.pass='';S.d=null;S.stale=0;store('pass','');store('data','')}
         else S.err=(r&&r.error)||'うまくいきませんでした。もう一度ためしてください。';
         render();return;
       }
-      S.d=r.data;if(done)done();render();
+      S.d=r.data;S.stale=0;store('data',JSON.stringify({t:Date.now(),d:r.data}));if(done)done();render();
     },fail);
 }
 
 function enter(){var v=$('pass').value.trim();if(!v){S.err='合言葉を入れてください。';render();return}S.pass=v;call('load',{},function(){store('pass',S.pass);S.view='list'})}
-function logout(){S.pass='';store('pass','');S.d=null;S.view='gate';render()}
+function logout(){S.pass='';store('pass','');store('data','');S.stale=0;S.d=null;S.view='gate';render()}
 function go(view,evId){S.view=view;if(evId!==undefined)S.ev=evId;S.err='';S.toast='';if(view==='event')S.leg='go';render();window.scrollTo(0,0)}
 function reload(){call('load',{})}
 
@@ -94,6 +99,7 @@ function vGate(){
 
 function vList(){
   var d=S.d,h='<div class="row"><h1>'+esc(d.team)+'</h1><button class="link" onclick="reload()">新しくする</button></div>';
+  h+=vDutyCard();
   h+='<p class="mute">試合を押すと、今の配車の状況が見られます。</p>';
   if(!d.events.length)h+='<div class="card">いま受付中の試合はありません。</div>';
   d.events.forEach(function(e){
@@ -102,10 +108,52 @@ function vList(){
       '<p class="mute">'+esc(e.date)+'</p>'+
       '<p class="mute">'+(e.deadline?'しめきり '+esc(e.deadline)+'　':'')+'回答なし '+e.plan.missing.length+'人</p></div>';
   });
-  if(d.role==='admin')h+='<p><button onclick="go(\'admin\')" style="width:100%">係の画面（試合・部員・設定）</button></p>';
+  if(d.role==='admin'&&!S.stale)h+='<p><button onclick="go(\'admin\')" style="width:100%">係の画面（試合・部員・設定）</button></p>';
   h+='<p style="text-align:center"><button class="link" onclick="logout()">合言葉を入れ直す</button></p>';
   return h;
 }
+
+// ───── アイシング当番 ─────
+function today(){var d=new Date();return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2)}
+function md(s){var m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s||'');return m?(+m[2])+'/'+(+m[3]):esc(s)}
+function vDutyCard(){
+  var u=S.d.duty;if(!u||!u.order.length)return '';
+  var h='<div class="card"><div class="row"><span class="b">アイシング当番</span><button class="link" onclick="go(\'duty\')">記録を見る</button></div>';
+  h+='<p style="margin:4px 0 0">次回は <span class="b" style="font-size:1.25rem">'+esc(u.next[0])+'</span> さん</p>';
+  if(u.next.length>1)h+='<p class="mute">そのあと：'+u.next.slice(1).map(esc).join(' → ')+'</p>';
+  if(u.recent.length)h+='<p class="mute">前回：'+md(u.recent[0].date)+' '+esc(u.recent[0].name)+'</p>';
+  h+='<p style="margin:8px 0 0"><button style="width:100%" '+(S.stale?'disabled':'onclick="go(\'duty\')"')+'>当番をしました（名前を選ぶ）</button></p></div>';
+  return h;
+}
+function vDuty(){
+  var u=S.d.duty,admin=S.d.role==='admin';
+  if(!S.du)S.du={name:u.next[0]||'',date:today(),memo:''};
+  var h='<button class="link" onclick="S.du=null;go(\'list\')">← 試合の一覧</button><h1>アイシング当番</h1>';
+  if(S.toast)h+='<div class="note" style="background:var(--okbg);color:var(--ok)">'+esc(S.toast)+'</div>';
+  h+='<div class="card"><p class="mute" style="margin:0">当番をした日に、お子さんの名前を選んで送ってください。休みなどで回せなかった人は、次回に先に出ます。</p>';
+  h+='<label for="dn">名前</label><select id="dn">';
+  u.order.forEach(function(n){h+='<option value="'+esc(n)+'"'+(S.du.name===n?' selected':'')+'>'+esc(n)+(n===u.next[0]?'（次回の予定）':'')+'</option>'});
+  h+='</select><label for="dd">日付</label><input id="dd" type="date" value="'+esc(S.du.date)+'" style="width:100%;border:1px solid var(--line);border-radius:8px;padding:9px 10px;background:#fff">';
+  h+='<label for="dm">メモ（なくてもよい）</label><input id="dm" type="text" value="'+esc(S.du.memo)+'" placeholder="例：受け渡しの都合で代わりました">';
+  if(S.err)h+='<p class="err">'+esc(S.err)+'</p>';
+  h+='<p style="margin:12px 0 0"><button class="pri" '+(S.stale?'disabled style="opacity:.5">最新の内容を読み込んでから送れます':'onclick="sendDuty()">送る')+'</button></p></div>';
+  h+='<h2>順番と回数</h2><div class="card">';
+  u.order.forEach(function(n,i){h+='<div class="row" style="padding:2px 0"><span>'+(i+1)+'. '+esc(n)+(n===u.next[0]?' <span class="pill info">次回</span>':'')+'</span><span class="mute">'+u.count[n]+'回</span></div>'});
+  h+='</div><h2>これまでの記録</h2>';
+  if(!u.recent.length)h+='<p class="mute">まだありません。</p>';
+  u.recent.forEach(function(r){
+    h+='<div class="card"><div class="row"><span><span class="b">'+md(r.date)+'</span>　'+esc(r.name)+'</span>'+(admin&&!S.stale?'<button class="link" style="color:var(--bad)" onclick="delDuty(\''+esc(r.id)+'\')">取り消す</button>':'')+'</div>'+(r.memo?'<p class="mute">'+esc(r.memo)+'</p>':'')+'</div>';
+  });
+  if(!admin)h+='<p class="mute">まちがえて送った時は、係の方に取り消しをお願いしてください。</p>';
+  return h;
+}
+function sendDuty(){
+  S.du={name:$('dn').value,date:$('dd').value,memo:$('dm').value};
+  if(!S.du.date){S.err='日付を入れてください。';render();return}
+  var n=S.du.name;
+  call('duty',{name:n,date:S.du.date,memo:S.du.memo},function(){S.du=null;S.toast=n+'さんの当番を記録しました。容器と当番表は '+(S.d.duty.next[0]||'')+' さんへお渡しください。';window.scrollTo(0,0)});
+}
+function delDuty(id){if(!confirm('この記録を取り消しますか？'))return;call('dutyDel',{id:id},function(){S.toast='記録を取り消しました。'})}
 
 function vEvent(){
   var e=evById(S.ev);if(!e)return vList();
@@ -113,6 +161,7 @@ function vEvent(){
   var h='<button class="link" onclick="go(\'list\')">← 試合の一覧</button>';
   h+='<h1>'+esc(e.name)+'</h1><p class="mute">'+esc(e.date)+'</p><p class="mute">'+esc(e.place)+'</p>';
   if(e.deadline)h+='<p class="mute">しめきり '+esc(e.deadline)+'</p>';
+  if(e.parking)h+='<div class="card"><span class="b">駐車場について</span><p style="margin:4px 0 0;white-space:pre-wrap">'+esc(e.parking)+'</p></div>';
   if(S.toast)h+='<div class="note" style="background:var(--okbg);color:var(--ok)">'+esc(S.toast)+'</div>';
   if(admin&&e.memo)h+='<div class="note">メモ：'+esc(e.memo)+'</div>';
   h+='<div class="seg"><button class="'+(S.leg==='go'?'on':'')+'" onclick="S.leg=\'go\';render()">行き</button><button class="'+(S.leg==='back'?'on':'')+'" onclick="S.leg=\'back\';render()">帰り</button></div>';
@@ -133,6 +182,7 @@ function vEvent(){
     if(p.missing.length)h+='<span class="b" style="color:var(--warn)">回答なし</span><br>'+chips(p.missing);
     h+='</div>';
   }
+  if(S.stale){if(e.open||admin)h+='<p><button class="pri" disabled style="opacity:.5">最新の内容を読み込んでから回答できます</button></p>';return h}
   if(e.open||admin)h+='<p><button class="pri" onclick="openForm()">うちの子の回答を入れる・直す</button></p>';
   if(admin)h+=vEventAdmin(e,r);
   return h;
@@ -157,7 +207,7 @@ function vEventAdmin(e,r){
   return h;
 }
 function setOv(el){call('override',{eventId:S.ev,leg:S.leg,name:el.getAttribute('data-n'),to:el.value})}
-function saveMemo(){var e=evById(S.ev);call('saveEvent',{ev:{id:e.id,name:e.name,date:e.date,place:e.place,fee:e.fee,deadline:e.deadline,open:e.open,memo:$('memo').value}},function(){S.toast='メモを保存しました。'})}
+function saveMemo(){var e=evById(S.ev);call('saveEvent',{ev:{id:e.id,name:e.name,date:e.date,place:e.place,fee:e.fee,deadline:e.deadline,parking:e.parking||'',open:e.open,memo:$('memo').value}},function(){S.toast='メモを保存しました。'})}
 function copy(id){var t=$(id);function sel(){t.focus();t.select();S.toast='文を選びました。長押しでコピーしてください。'}
   try{navigator.clipboard.writeText(t.value).then(function(){S.toast='コピーしました。LINEに貼り付けてください。';render()},function(){sel()})}catch(x){sel()}}
 
@@ -210,11 +260,12 @@ function vAdmin(){
   if(S.toast)h+='<div class="note" style="background:var(--okbg);color:var(--ok)">'+esc(S.toast)+'</div>';
   if(S.err)h+='<p class="err">'+esc(S.err)+'</p>';
   h+='<h2>試合</h2>';
-  d.events.concat([{id:'',name:'',date:'',place:'',fee:'',deadline:'',open:true,memo:''}]).forEach(function(e,i){
+  d.events.concat([{id:'',name:'',date:'',place:'',parking:'',fee:'',deadline:'',open:true,memo:''}]).forEach(function(e,i){
     h+='<details class="card"'+(e.id?'':' open')+'><summary class="b">'+(e.id?esc(e.name)+(e.open?'':'（受付終了）'):'＋ 新しい試合を足す')+'</summary>'+
       '<label>試合名</label><input type="text" id="e'+i+'name" value="'+esc(e.name)+'" placeholder="11/22 弘陵">'+
       '<label>日時</label><input type="text" id="e'+i+'date" value="'+esc(e.date)+'" placeholder="11/22（日）8:00-12:00">'+
       '<label>行先</label><input type="text" id="e'+i+'place" value="'+esc(e.place)+'">'+
+      '<label>駐車場について（台数・場所・注意など。保護者に見えます）</label><textarea id="e'+i+'parking" style="min-height:70px">'+esc(e.parking||'')+'</textarea>'+
       '<label>旅費</label><input type="text" id="e'+i+'fee" value="'+esc(e.fee)+'">'+
       '<label>しめきり</label><input type="text" id="e'+i+'deadline" value="'+esc(e.deadline)+'" placeholder="11/18（火）">'+
       '<label><input type="checkbox" id="e'+i+'open"'+(e.open?' checked':'')+'> 受付中（外すと保護者の画面から消えます）</label>'+
@@ -227,6 +278,7 @@ function vAdmin(){
   h+='</div><p><button onclick="saveRoster()">部員を保存</button></p>';
   h+='<h2>設定</h2><div class="card"><label><input type="checkbox" id="sg"'+(d.showGroup?' checked':'')+'> グループ名と色を出す（外すと名前だけになり、割り当てもグループを見ません）</label>'+
     '<label>チーム名（一覧の見出し）</label><input type="text" id="team" value="'+esc(d.team)+'">'+
+    '<label>アイシング当番の順番（1行に1人。上から順に回ります。全部消すと当番の欄が消えます）</label><textarea id="duo" style="min-height:200px">'+esc((d.duty?d.duty.order:[]).join('\n'))+'</textarea>'+
     '<label>保護者の合言葉</label><input type="text" id="pp" value="'+esc(d.passes.parent)+'">'+
     '<label>係の合言葉</label><input type="text" id="ap" value="'+esc(d.passes.admin)+'">'+
     '<p><button onclick="saveSet()">設定を保存</button></p></div>';
@@ -234,7 +286,7 @@ function vAdmin(){
 }
 function saveEv(i){
   var all=S.d.events,e=all[i]||{id:'',memo:''};var g=function(k){return $('e'+i+k).value};
-  call('saveEvent',{ev:{id:e.id,name:g('name'),date:g('date'),place:g('place'),fee:g('fee'),deadline:g('deadline'),open:$('e'+i+'open').checked,memo:e.memo||''}},function(){S.toast='試合を保存しました。'});
+  call('saveEvent',{ev:{id:e.id,name:g('name'),date:g('date'),place:g('place'),parking:g('parking'),fee:g('fee'),deadline:g('deadline'),open:$('e'+i+'open').checked,memo:e.memo||''}},function(){S.toast='試合を保存しました。'});
 }
 function saveRoster(){
   var n=document.querySelectorAll('#ros .rn'),g=document.querySelectorAll('#ros .rg'),list=[];
@@ -243,13 +295,25 @@ function saveRoster(){
 }
 function saveSet(){
   var ap=$('ap').value.trim();
-  call('saveSettings',{showGroup:$('sg').checked,team:$('team').value,parentPass:$('pp').value,adminPass:ap},function(){S.toast='設定を保存しました。';if(ap){S.pass=ap;store('pass',ap)}});
+  call('saveSettings',{showGroup:$('sg').checked,team:$('team').value,dutyOrder:$('duo').value.split('\n'),parentPass:$('pp').value,adminPass:ap},function(){S.toast='設定を保存しました。';if(ap){S.pass=ap;store('pass',ap)}});
 }
 
+// 前回の内容を出している間の知らせ（回答・係の操作は最新が届くまでできない）
+function when(t){var d=new Date(t);return (d.getMonth()+1)+'/'+d.getDate()+' '+d.getHours()+':'+('0'+d.getMinutes()).slice(-2)}
+function vStale(){
+  var t='前回（'+when(S.stale)+'）の内容です。';
+  if(S.busy)return '<div class="note" style="background:var(--accbg);color:var(--acc)">'+t+'最新を読み込み中…</div>';
+  return '<div class="note">'+t+(S.err?esc(S.err):'最新を読み込めませんでした。')+'<br><button onclick="reload()" style="margin-top:6px">もう一度読み込む</button></div>';
+}
 function render(){
-  var h=S.view==='gate'||!S.d?vGate():S.view==='list'?vList():S.view==='event'?vEvent():S.view==='form'?vForm():vAdmin();
-  var a=$('app');a.innerHTML=h;a.className=S.busy?'busy':'';
+  var h=S.view==='gate'||!S.d?vGate():S.view==='list'?vList():S.view==='event'?vEvent():S.view==='form'?vForm():S.view==='duty'?vDuty():vAdmin();
+  if(S.stale&&S.d&&S.view!=='gate')h=vStale()+h;
+  var a=$('app');a.innerHTML=h;a.className=S.busy&&!S.stale?'busy':'';
+  var b=$('busy');if(b)b.hidden=!S.busy||!!S.stale;
 }
 S.pass=load('pass');
-if(S.pass)call('load',{},function(){S.view='list'});else render();
+if(S.pass){
+  try{var c=JSON.parse(load('data')||'null');if(c&&c.d&&c.t){S.d=c.d;S.stale=c.t;S.view='list'}}catch(x){}
+  call('load',{},function(){if(S.view==='gate')S.view='list'});
+}else render();
 </script></body></html>
