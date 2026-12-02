@@ -281,11 +281,30 @@ function vAdmin(){
   h+='</div><p><button onclick="saveRoster()">部員を保存</button></p>';
   h+='<h2>設定</h2><div class="card"><label><input type="checkbox" id="sg"'+(d.showGroup?' checked':'')+'> グループ名と色を出す（外すと名前だけになり、割り当てもグループを見ません）</label>'+
     '<label>チーム名（一覧の見出し）</label><input type="text" id="team" value="'+esc(d.team)+'">'+
-    '<label>アイシング当番の順番（1行に1人。上から順に回ります。全部消すと当番の欄が消えます）</label><textarea id="duo" style="min-height:200px">'+esc((d.duty?d.duty.order:[]).join('\n'))+'</textarea>'+
+    '<label>アイシング当番の順番（1行に1人。上から順に回ります。全部消すと当番の欄が消えます。名前を変える時は、下の「当番の名前を変える」を使ってください）</label><textarea id="duo" style="min-height:200px">'+esc((d.duty?d.duty.order:[]).join('\n'))+'</textarea>'+
     '<label>保護者の合言葉</label><input type="text" id="pp" value="'+esc(d.passes.parent)+'">'+
     '<label>係の合言葉</label><input type="text" id="ap" value="'+esc(d.passes.admin)+'">'+
     '<p><button onclick="saveSet()">設定を保存</button></p></div>';
-  return h;
+  return h+vRename();
+}
+// 当番の名前を変える（前の記録の名前も一緒に変わり、回数を引き継ぐ）
+function vRename(){
+  var u=S.d.duty;if(!u||!u.order.length||!u.lost)return '';
+  var lost=Object.keys(u.lost);
+  var h='<h2>当番の名前を変える</h2><div class="card">';
+  if(lost.length)h+='<div class="note">順番にない名前の記録があります：'+lost.map(function(n){return esc(n)+'（'+u.lost[n]+'回）'}).join('、')+'<br>名前を変えたためなら、「今の名前」でその名前を選び、「新しい名前」に順番の表の名前を入れると、回数がつながります。卒団などで外した人なら、そのままで大丈夫です。</div>';
+  h+='<p class="mute" style="margin:0">前の記録の名前も一緒に変わるので、回数はそのまま引き継がれます。</p>';
+  h+='<label for="rf">今の名前</label><select id="rf"><option value="">選んでください</option>';
+  lost.forEach(function(n){h+='<option value="'+esc(n)+'">'+esc(n)+'（順番にない名前・'+u.lost[n]+'回）</option>'});
+  u.order.forEach(function(n){h+='<option value="'+esc(n)+'">'+esc(n)+'（'+u.count[n]+'回）</option>'});
+  h+='</select><label for="rt">新しい名前</label><input id="rt" type="text">';
+  return h+'<p><button onclick="renameDuty()">名前を変える</button></p></div>';
+}
+function renameDuty(){
+  var f=$('rf').value,t=$('rt').value.trim();
+  if(!f||!t){S.err='今の名前と新しい名前を入れてください。';render();window.scrollTo(0,0);return}
+  if(!confirm('「'+f+'」を「'+t+'」に変えます。前の記録の名前も変わります。よろしいですか？'))return;
+  call('dutyRename',{from:f,to:t},function(){S.toast='「'+f+'」を「'+t+'」に変えました。「'+t+'」さんの回数は'+S.d.duty.count[t]+'回です。';window.scrollTo(0,0)});
 }
 function saveEv(i){
   var all=S.d.events,e=all[i]||{id:'',memo:''};var g=function(k){return $('e'+i+k).value};
